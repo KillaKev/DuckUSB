@@ -73,8 +73,8 @@ jobs:
             echo "DUCKUSB_LEGACY_STORE_FILE=$RUNNER_TEMP/duckusb-legacy.jks" >> "$GITHUB_ENV"
             echo "legacy keystore decoded"
           elif [ -n "$KEYSTORE_B64" ]; then
-            echo "::error::DUCKUSB_KEYSTORE_BASE64 is set but DUCKUSB_LEGACY_KEYSTORE_BASE64 is not; a build signed without the lineage cannot update installed copies."
-            exit 1
+            # Fork: signed with its own key only, so there is no upstream lineage to carry.
+            echo "::warning::No DUCKUSB_LEGACY_KEYSTORE_BASE64; signing with the fork's own key only (no rotation lineage)."
           fi
 
       - name: Build
