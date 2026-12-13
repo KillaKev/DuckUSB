@@ -38,7 +38,8 @@ else
         DETAIL="Selected apps read USB debugging as off"
     fi
     flag hideNotif && DETAIL="$DETAIL · notification hidden"
-    flag spoofProps && DETAIL="$DETAIL · usb prop masked"
+    flag spoofProps && DETAIL="$DETAIL · usb prop masked · adbd socket node hidden"
+    flag spoofAdbSockets && DETAIL="$DETAIL · adb connect probes answered"
     flag spoofUsbBroadcast && DETAIL="$DETAIL · usb broadcast masked"
 fi
 

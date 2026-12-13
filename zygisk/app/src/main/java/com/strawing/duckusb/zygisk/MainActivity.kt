@@ -374,6 +374,16 @@ class MainActivity : AppCompatActivity() {
         })
         col.addView(ui.thinDivider())
         col.addView(ui.toggleRow(
+            DuckUi.Icons.usb, "Answer the adbd socket probes",
+            "Makes @jdwp-control / @adbd connection probes in scoped apps read ECONNREFUSED, so even a live adbd does not contradict the masked init.svc.adbd while the cable is attached. OFF by default: the answers come from an inline libc patch that memory-integrity scanners can pin to the page - Duck Detector's Memory card flags the libc .text CRC mismatch and calls it a hook. The leftover /dev/socket/adbd node is already hidden without this, by the USB config property switch. Enable only when your detector probes the sockets but does not audit code pages. Adds the targets to the injection scope and needs a reboot.",
+            config.spoofAdbSockets,
+        ) {
+            config.spoofAdbSockets = it
+            save()
+            renderContent()
+        })
+        col.addView(ui.thinDivider())
+        col.addView(ui.toggleRow(
             DuckUi.Icons.log, "Verbose log",
             "One logcat line per spoofed read. Off unless you are investigating.",
             config.verboseLog,

@@ -15,6 +15,7 @@ else
   "spoofProps": true,
   "spoofUsbState": false,
   "spoofUsbBroadcast": true,
+  "spoofAdbSockets": false,
   "hideNotif": true,
   "coverQueryPath": true,
   "verboseLog": false,

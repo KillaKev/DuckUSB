@@ -60,6 +60,46 @@ masked_list() {
     return 0
 }
 
+# The ZygiskNext injection scope lives in packages/: system_server and this manager are
+# always in it, every other package only while a client-side lie needs to run inside it. The
+# manager rewrites those files when its toggles are saved; syncing here covers module-only
+# updates and strips leftovers when a lie is switched off. Changes apply from the next boot,
+# because ZygiskNext snapshots the scope when it starts.
+socket_lie_active() {
+    [ -f "$MODDIR/disable_hooks" ] && return 1
+    flag paused && return 1
+    flag spoofAdbSockets || return 1
+    flag spoofProps || return 1
+    flag hookSystemServer || return 1
+    flag frameworkMode || return 1
+    flag spoofSettings || return 1
+    return 0
+}
+
+config_targets() {
+    CONFIG="$MODDIR/config.json"
+    [ -f "$CONFIG" ] || return 0
+    sed -n '/"targets"[[:space:]]*:[[:space:]]*\[/,/\]/p' "$CONFIG" 2>/dev/null \
+        | grep -o '"[A-Za-z0-9._]*"' | tr -d '"' | grep -v '^targets$'
+}
+
+sync_injection_scope() {
+    PKG_DIR="$MODDIR/packages"
+    [ -d "$PKG_DIR" ] || return 0
+    WANT=0
+    if flag spoofProps && flag spoofUsbState; then WANT=1; fi
+    if socket_lie_active; then WANT=1; fi
+    for pkg in $(config_targets); do
+        if [ "$WANT" = 1 ]; then
+            [ -f "$PKG_DIR/$pkg" ] || { : > "$PKG_DIR/$pkg"; chmod 0644 "$PKG_DIR/$pkg"; }
+        else
+            rm -f "$PKG_DIR/$pkg"
+        fi
+    done
+}
+
+sync_injection_scope
+
 RESETPROP=$(find_resetprop) || {
     log -t DuckUSB "no resetprop available, properties left alone"
     exit 0
@@ -80,6 +120,15 @@ WAIT=0
 # gadget down entirely.
 while true; do
     if MASKED=$(masked_list); then
+        # The socket trail has to agree with the masked init.svc.adbd: detectors resolve an
+        # ADB endpoint by connect()ing to /dev/socket/adbd and comparing errno, so the node
+        # init leaves behind is the one endpoint signal no app-side lie can reach without
+        # injecting. It belongs to init, which keeps the fd it handed to adbd, so removing it
+        # leaves the running daemon untouched and only a reboot brings the node back.
+        if [ -e /dev/socket/adbd ]; then
+            rm -f /dev/socket/adbd
+            log -t DuckUSB "removed the leftover /dev/socket/adbd node"
+        fi
         WAIT_KEY=
         for pair in $MASKED; do
             key=${pair%%=*}
