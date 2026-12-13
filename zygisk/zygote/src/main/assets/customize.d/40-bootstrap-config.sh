@@ -14,6 +14,7 @@ else
   "spoofSettings": true,
   "spoofProps": true,
   "spoofUsbState": false,
+  "spoofUsbBroadcast": true,
   "hideNotif": true,
   "coverQueryPath": true,
   "verboseLog": false,

@@ -19,12 +19,17 @@ elif ! [ -f "$CONFIG" ]; then
 elif flag paused; then
     STATUS="⏸️ Paused"
     DETAIL="Hooks are loaded but everything reads true."
-elif ! flag frameworkMode || ! flag hookSystemServer; then
+elif ! flag hookSystemServer; then
     STATUS="⚠️ Framework mode off"
     DETAIL="Nothing is spoofing. Turn it on in the app, then reboot."
+elif ! flag frameworkMode; then
+    STATUS="⚠️ Framework mode off"
+    DETAIL="Settings read true. Turn framework mode on in the app, then reboot."
+    flag spoofUsbBroadcast && DETAIL="$DETAIL · usb broadcast still masked"
 elif ! flag spoofSettings; then
     STATUS="⚠️ Settings spoof off"
     DETAIL="The hook is live but the settings spoof is switched off."
+    flag spoofUsbBroadcast && DETAIL="$DETAIL · usb broadcast still masked"
 else
     STATUS="✅ Active"
     if flag frameworkAllApps; then
@@ -34,6 +39,7 @@ else
     fi
     flag hideNotif && DETAIL="$DETAIL · notification hidden"
     flag spoofProps && DETAIL="$DETAIL · usb prop masked"
+    flag spoofUsbBroadcast && DETAIL="$DETAIL · usb broadcast masked"
 fi
 
 DESC="[$STATUS] $DETAIL. Checked $(date '+%d %b %H:%M')."

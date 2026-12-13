@@ -36,7 +36,7 @@ object SystemServerPart {
             Logx.i("system_server hooks are opt-in and disabled")
             return
         }
-        if (!config.hideNotif && !config.frameworkMode) {
+        if (!config.hideNotif && !config.frameworkMode && !config.spoofUsbBroadcast) {
             Logx.i("nothing enabled for system_server")
             return
         }
@@ -50,9 +50,13 @@ object SystemServerPart {
         }
         Thread.sleep(SETTLE_MS)
         val count = InitLock.serialized {
-            if (ModuleConfig.config.frameworkMode) {
+            if (ModuleConfig.config.frameworkMode || ModuleConfig.config.spoofUsbBroadcast) {
                 runCatching { FrameworkPart.arm() }
                     .onFailure { Logx.e("framework mode failed to arm", it) }
+            }
+            if (ModuleConfig.config.spoofUsbBroadcast) {
+                runCatching { FrameworkPart.armUsbBroadcast() }
+                    .onFailure { Logx.e("usb broadcast hook failed to arm", it) }
             }
             if (!ModuleConfig.config.hideNotif) return@serialized -1
             val nms = XHook.findClass(NMS_CLASS, systemServerClassLoader()) ?: run {
@@ -223,7 +227,7 @@ object SystemServerPart {
         return false
     }
 
-    private fun systemServerClassLoader(): ClassLoader? = try {
+    internal fun systemServerClassLoader(): ClassLoader? = try {
         Class.forName("com.android.internal.os.ZygoteInit")
             .getDeclaredMethod("getOrCreateSystemServerClassLoader")
             .apply { isAccessible = true }

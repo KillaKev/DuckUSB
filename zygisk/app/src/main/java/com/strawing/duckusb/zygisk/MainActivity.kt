@@ -332,6 +332,17 @@ class MainActivity : AppCompatActivity() {
         })
         col.addView(ui.thinDivider())
         col.addView(ui.toggleRow(
+            DuckUi.Icons.usb, "Mask the USB state broadcast",
+            "android.hardware.usb.action.USB_STATE reads adb=false inside covered apps - the sticky copy an app reads on demand and the live re-sends on plug/unplug alike - rewritten in system_server, so nothing is injected into the app. Covers the USB runtime row detectors compare against the settings. Needs a reboot.",
+            config.spoofUsbBroadcast,
+        ) {
+            config.spoofUsbBroadcast = it
+            if (it) config.hookSystemServer = true
+            save()
+            renderContent()
+        })
+        col.addView(ui.thinDivider())
+        col.addView(ui.toggleRow(
             DuckUi.Icons.notification, "Hide the notification",
             "Swallows the persistent USB debugging notification. Needs a reboot.",
             config.hideNotif,

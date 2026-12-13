@@ -26,6 +26,28 @@ object FrameworkPart {
 
     private const val SETTINGS_PROVIDER = "com.android.providers.settings.SettingsProvider"
 
+    // The USB state broadcast every app can read: the sticky copy returned by
+    // registerReceiver(null, filter) and every live re-send on plug/unplug pass through
+    // system_server. Rewriting it there is what hides the runtime row detectors compare
+    // against the spoofed settings.
+    private const val USB_STATE_ACTION = "android.hardware.usb.action.USB_STATE"
+    private const val USB_STATE_ADB = "adb"
+    private const val USB_STATE_KEY = "usb_broadcast"
+    private const val AMS_CLASS = "com.android.server.am.ActivityManagerService"
+    private const val QUEUE_IMPL_CLASS = "com.android.server.am.BroadcastQueueImpl"
+
+    @Volatile
+    private var broadcastSeen = false
+
+    private val broadcastLock = Any()
+
+    @Volatile
+    private var recordIntentField: java.lang.reflect.Field? = null
+
+    @Volatile
+    private var filterOwningUidField: java.lang.reflect.Field? = null
+
+
     @Volatile
     var context: Context? = null
         private set
@@ -173,6 +195,150 @@ object FrameworkPart {
         Binder.getCallingUid()
     } catch (_: Throwable) {
         null
+    }
+
+    private fun broadcastSpoofing(): Boolean {
+        val config = ModuleConfig.config
+        return !ModuleConfig.disabled && !config.paused && config.spoofUsbBroadcast
+    }
+
+    /**
+     * Masks android.hardware.usb.action.USB_STATE for covered apps: every extra stays truthful
+     * (connected / configured / unlocked / host_connected), only "adb" flips to false.
+     *
+     * Two chokepoints cover every read route:
+     *  - ActivityManagerService.registerReceiver(WithFeature) returns the stored sticky Intent
+     *    when an app passes a null receiver, so the result is rewritten per caller uid.
+     *  - BroadcastQueueImpl.notifyScheduleRegisteredReceiver schedules each delivery to a
+     *    registered receiver, one BroadcastFilter at a time. The initial sticky delivery goes
+     *    through the same method, so one hook covers both the copy apps read on demand and the
+     *    live ones sent on plug/unplug. The record's intent is swapped for a spoofed copy
+     *    around the real call and restored afterwards, so every receiver outside the scope
+     *    keeps reading the truth.
+     */
+    fun armUsbBroadcast() {
+        if (!broadcastSpoofing()) {
+            Logx.i("usb broadcast spoof is off, nothing armed")
+            return
+        }
+        val loader = runCatching { SystemServerPart.systemServerClassLoader() }.getOrNull()
+        var count = 0
+        val ams = XHook.findClass(AMS_CLASS, loader)
+        if (ams != null) {
+            for (m in XHook.methodsOf(ams)) {
+                if (m.name != "registerReceiver" && m.name != "registerReceiverWithFeature") continue
+                if (m.returnType != Intent::class.java) continue
+                if (XHook.hook(m, ::onRegisterReceiver)) count++
+            }
+        } else {
+            Logx.e("ActivityManagerService not found, sticky reads are not covered")
+        }
+        val queue = XHook.findClass(QUEUE_IMPL_CLASS, loader)
+        if (queue != null) {
+            for (m in XHook.methodsOf(queue)) {
+                if (m.name != "notifyScheduleRegisteredReceiver") continue
+                if (XHook.hook(m, ::onScheduleRegisteredReceiver)) count++
+            }
+        } else {
+            Logx.e("BroadcastQueueImpl not found, broadcast deliveries are not covered")
+        }
+        Logx.i("usb broadcast hook armed: $count methods")
+    }
+
+    private fun onRegisterReceiver(f: Frame) {
+        f.proceed()
+        val intent = f.result as? Intent ?: return
+        if (intent.action != USB_STATE_ACTION) return
+        if (!broadcastSpoofing()) return
+        val uid = callingUid() ?: return
+        if (!isTarget(uid)) return
+        val spoofed = usbStateSpoofed(intent)
+        if (spoofed === intent) return
+        f.result = spoofed
+        service?.note(uid, USB_STATE_KEY)
+        if (!broadcastSeen) {
+            broadcastSeen = true
+            Logx.i("usb broadcast hook live: sticky read masked for uid $uid")
+        }
+    }
+
+    private fun onScheduleRegisteredReceiver(f: Frame) {
+        // notifyScheduleRegisteredReceiver(ProcessRecord, BroadcastRecord, BroadcastFilter).
+        // The real implementation reads the intent off the record, so it is swapped in place
+        // for the duration of the call and restored afterwards. Deliveries of USB_STATE
+        // records share one lock, so a receiver outside the scope can never observe the
+        // spoofed copy; the broadcast is rare (plug/unplug/register), so the serialization
+        // costs nothing worth counting.
+        val intent = runCatching { recordIntent(f.arg(1)) }.getOrNull()
+        if (intent == null || intent.action != USB_STATE_ACTION) {
+            f.proceed()
+            return
+        }
+        synchronized(broadcastLock) {
+            if (!broadcastSpoofing()) {
+                f.proceed()
+                return
+            }
+            val uid = runCatching { filterOwningUid(f.arg(2)) }.getOrNull() ?: -1
+            if (uid < 0 || !isTarget(uid)) {
+                f.proceed()
+                return
+            }
+            val spoofed = usbStateSpoofed(intent)
+            if (spoofed === intent) {
+                f.proceed()
+                return
+            }
+            val field = intentFieldOf(f.arg(1))
+            if (field == null) {
+                f.proceed()
+                return
+            }
+            field.set(f.arg(1), spoofed)
+            try {
+                f.proceed()
+            } finally {
+                runCatching { field.set(f.arg(1), intent) }
+            }
+            service?.note(uid, USB_STATE_KEY)
+            if (!broadcastSeen) {
+                broadcastSeen = true
+                Logx.i("usb broadcast hook live: delivery masked for uid $uid")
+            }
+        }
+    }
+
+    private fun usbStateSpoofed(intent: Intent): Intent {
+        if (!intent.getBooleanExtra(USB_STATE_ADB, false)) return intent
+        // Intent(intent) clones the extras bundle, so the stored sticky Intent (and every
+        // other receiver) keeps the real value; only the returned copy is rewritten.
+        return Intent(intent).putExtra(USB_STATE_ADB, false)
+    }
+
+    private fun recordIntent(record: Any?): Intent? = intentFieldOf(record)?.get(record) as? Intent
+
+    private fun intentFieldOf(record: Any?): java.lang.reflect.Field? {
+        if (record == null) return null
+        var field = recordIntentField
+        if (field == null) {
+            field = runCatching {
+                record.javaClass.getDeclaredField("intent").apply { isAccessible = true }
+            }.getOrNull() ?: return null
+            recordIntentField = field
+        }
+        return field
+    }
+
+    private fun filterOwningUid(filter: Any?): Int? {
+        if (filter == null) return null
+        var field = filterOwningUidField
+        if (field == null) {
+            field = runCatching {
+                filter.javaClass.getDeclaredField("owningUid").apply { isAccessible = true }
+            }.getOrNull() ?: return null
+            filterOwningUidField = field
+        }
+        return field.getInt(filter)
     }
 
     private val ownBridge = java.lang.reflect.InvocationHandler { _, _, args ->
