@@ -2,7 +2,7 @@ package com.strawing.duckusb.common
 
 object Config {
     const val PKG = "com.strawing.duckusb.zygisk"
-    const val MANAGER_CERT_SHA256 = "89a8bef3d2bf55ddbd170356491f87821a966315f2be2c2cdc12fdb9443a088f"
+    const val MANAGER_CERT_SHA256 = "c43d3eb361ebd0d4f33868d1bc33f16cb3ed6983d156b8bc7df9552508dd1e92"
     const val MODULE_ID = "duckusb_zygisk"
     const val MODULE_VERSION = "2.2.1"
     const val LIVE_PROPERTY = "duckusb.zygisk.live"
