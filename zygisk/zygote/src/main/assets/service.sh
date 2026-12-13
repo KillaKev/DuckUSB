@@ -65,10 +65,13 @@ masked_list() {
 # manager rewrites those files when its toggles are saved; syncing here covers module-only
 # updates and strips leftovers when a lie is switched off. Changes apply from the next boot,
 # because ZygiskNext snapshots the scope when it starts.
-socket_lie_active() {
+squat_wanted() {
+    CONFIG="$MODDIR/config.json"
     [ -f "$MODDIR/disable_hooks" ] && return 1
     flag paused && return 1
-    flag spoofAdbSockets || return 1
+    [ -f "$CONFIG" ] || return 1
+    # configs from before the switch existed default to on, like the app does
+    grep -q '"spoofAdbSockets"[[:space:]]*:[[:space:]]*false' "$CONFIG" && return 1
     flag spoofProps || return 1
     flag hookSystemServer || return 1
     flag frameworkMode || return 1
@@ -88,7 +91,6 @@ sync_injection_scope() {
     [ -d "$PKG_DIR" ] || return 0
     WANT=0
     if flag spoofProps && flag spoofUsbState; then WANT=1; fi
-    if socket_lie_active; then WANT=1; fi
     for pkg in $(config_targets); do
         if [ "$WANT" = 1 ]; then
             [ -f "$PKG_DIR/$pkg" ] || { : > "$PKG_DIR/$pkg"; chmod 0644 "$PKG_DIR/$pkg"; }
@@ -119,6 +121,10 @@ WAIT=0
 # "on property:init.svc.adbd=stopped" rule, which clears sys.usb.ffs.ready and takes the USB
 # gadget down entirely.
 while true; do
+    if ! squat_wanted && pidof jdwp-squat >/dev/null 2>&1; then
+        pkill -x jdwp-squat 2>/dev/null
+        log -t DuckUSB "jdwp squat stopped: its switch is off"
+    fi
     if MASKED=$(masked_list); then
         # The socket trail has to agree with the masked init.svc.adbd: detectors resolve an
         # ADB endpoint by connect()ing to /dev/socket/adbd and comparing errno, so the node

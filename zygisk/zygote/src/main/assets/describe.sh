@@ -39,7 +39,7 @@ else
     fi
     flag hideNotif && DETAIL="$DETAIL · notification hidden"
     flag spoofProps && DETAIL="$DETAIL · usb prop masked · adbd socket node hidden"
-    flag spoofAdbSockets && DETAIL="$DETAIL · adb connect probes answered"
+    flag spoofAdbSockets && DETAIL="$DETAIL · jdwp socket held"
     flag spoofUsbBroadcast && DETAIL="$DETAIL · usb broadcast masked"
 fi
 

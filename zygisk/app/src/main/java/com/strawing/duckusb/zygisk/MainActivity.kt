@@ -374,8 +374,8 @@ class MainActivity : AppCompatActivity() {
         })
         col.addView(ui.thinDivider())
         col.addView(ui.toggleRow(
-            DuckUi.Icons.usb, "Answer the adbd socket probes",
-            "Makes @jdwp-control / @adbd connection probes in scoped apps read ECONNREFUSED, so even a live adbd does not contradict the masked init.svc.adbd while the cable is attached. OFF by default: the answers come from an inline libc patch that memory-integrity scanners can pin to the page - Duck Detector's Memory card flags the libc .text CRC mismatch and calls it a hook. The leftover /dev/socket/adbd node is already hidden without this, by the USB config property switch. Enable only when your detector probes the sockets but does not audit code pages. Adds the targets to the injection scope and needs a reboot.",
+            DuckUi.Icons.usb, "Hold the adbd JDWP socket",
+            "Binds the abstract @jdwp-control name at post-fs-data, before adbd can, so its JDWP listener never starts and every connection probe reads ECONNREFUSED - the answer a device with adbd stopped gives. adb itself is untouched: adbd logs the failed bind and keeps serving. Nothing is injected and no code page is patched, so memory-integrity scans stay clean. Only active while the USB config property switch is on. COST: JDWP forwarding dies with it, so adb jdwp and debugger attach stop working until this is switched off and the device reboots. Needs a reboot.",
             config.spoofAdbSockets,
         ) {
             config.spoofAdbSockets = it
